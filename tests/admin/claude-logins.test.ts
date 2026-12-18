@@ -14,10 +14,10 @@ function home(yaml: string | undefined, instances: string[] = []): string {
 
 describe('ccsLogins', () => {
   it('lists each account that has an instance dir, as a ~/ path', () => {
-    const h = home('accounts:\n  datnq6:\n    context_mode: isolated\n  phucnh17:\n    context_mode: isolated\n', ['datnq6', 'phucnh17']);
+    const h = home('accounts:\n  work:\n    context_mode: isolated\n  personal:\n    context_mode: isolated\n', ['work', 'personal']);
     expect(ccsLogins(h)).toEqual([
-      { name: 'datnq6', dir: '~/.ccs/instances/datnq6' },
-      { name: 'phucnh17', dir: '~/.ccs/instances/phucnh17' },
+      { name: 'work', dir: '~/.ccs/instances/work' },
+      { name: 'personal', dir: '~/.ccs/instances/personal' },
     ]);
   });
 
