@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Overview } from '../../src/admin/api-types.js';
+import type { ConfigView, Overview } from '../../src/admin/api-types.js';
 import { applyOps, checkCandidate, ConfigProblems, writeConfig } from '../../src/admin/config-edit.js';
 import { AdminServer, adminToken, type Live } from '../../src/admin/server.js';
 import type { Capability } from '../../src/capability/types.js';
@@ -227,9 +227,12 @@ describe('admin server', () => {
     const webDir = tmp();
     writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>audee</title>');
     writeFileSync(join(h.cfg.data_dir, 'secret.txt'), 'nope');
+    const home = tmp();
+    mkdirSync(join(home, '.ccs', 'instances', 'alt'), { recursive: true });
+    writeFileSync(join(home, '.ccs', 'config.yaml'), 'accounts:\n  alt: {}\n');
     let reloads = 0;
     const server = new AdminServer({
-      configPath, dataDir: h.cfg.data_dir, startedAt: new Date(), webDir,
+      configPath, dataDir: h.cfg.data_dir, startedAt: new Date(), webDir, home,
       live: () => live ?? { cfg: h.cfg, state: h.state, watcher: h.watcher, reloadedAt: new Date() },
       reload: async () => { reloads++; return { ok: true }; },
       doctor: async () => [{ name: 'node', ok: true, detail: 'v22' }],
@@ -289,6 +292,13 @@ describe('admin server', () => {
     expect(loadConfig(s.configPath).capabilities['review']?.model).toBe('claude-sonnet-5-5');
     const view = (await (await s.call('/api/config')).json()) as { backups: string[]; raw: unknown };
     expect(view.backups).toHaveLength(1);
+    await s.server.close();
+  });
+
+  it('offers the ccs accounts as Claude logins', async () => {
+    const s = await started();
+    const view = (await (await s.call('/api/config')).json()) as ConfigView;
+    expect(view.meta.claudeLogins).toEqual([{ name: 'alt', dir: '~/.ccs/instances/alt' }]);
     await s.server.close();
   });
 

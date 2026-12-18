@@ -458,9 +458,14 @@ different version than the fences were verified on (`src/fence/verified.ts`); re
 - Subscription sessions run the installed `claude` command through `deploy/claude.sh` on the config dir
   `auth.claude_config_dir` (default `~/.claude`: its login and settings), owner decision 2026-10-27. From 2026-10-22
   they ran through `deploy/claude-hack.sh` on `~/.claude-hack`. API-key sessions keep the SDK's bundled Claude Code.
-- To switch login, set `auth.claude_config_dir` (dashboard Settings, Auth, "Claude config dir"; for example
-  `~/.claude-hack`) and save: the reload applies it to the next session, with no rebuild or restart. Clear it to go
-  back to `~/.claude`. For the default, `CLAUDE_CONFIG_DIR` stays unset, as setting it, even to `~/.claude`, changes
+- To switch login, set `auth.claude_config_dir` (dashboard Settings, Auth, "Claude login") and save: the reload
+  applies it to the next session, with no rebuild or restart. The picker offers Default (`~/.claude`, which removes
+  the key), each [ccs](https://ccs.kaitran.ca) account that has an instance dir (saved as `~/.ccs/instances/<name>`,
+  the dir `ccs <name>` runs Claude on), and Custom path for any other dir (for example `~/.claude-hack`). Owner
+  decision 2026-12-18: pick by hand; no automatic failover when a login hits its usage limit, and audee still runs
+  `claude`, never the `ccs` command. The admin API reads only the account names from `~/.ccs/config.yaml` (which also
+  holds provider settings and tokens) and sends nothing else from it. A ccs path saved in another form (absolute, or
+  with a trailing slash) shows as Custom path. For the default, `CLAUDE_CONFIG_DIR` stays unset, as setting it, even to `~/.claude`, changes
   where Claude Code looks for its login and `.claude.json`. Any other dir is passed as `CLAUDE_CONFIG_DIR`, review
   sessions load `<dir>/settings.json`, the review fence also denies `Read(<dir>/.claude.json)`, and `doctor` checks
   that the dir and its `.claude.json` (where that dir keeps its login) exist and that `<dir>/settings.json` holds no

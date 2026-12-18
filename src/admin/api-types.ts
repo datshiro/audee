@@ -109,7 +109,11 @@ export type ConfigMeta = {
   efforts: string[];
   weekdays: string[];
   builtinCapabilities: string[]; // review, code_mapping, kb_query: names with built-in defaults
+  claudeLogins: ClaudeLogin[]; // ccs accounts, offered for auth.claude_config_dir
 };
+
+// A ccs account (https://ccs.kaitran.ca): an isolated Claude config dir, dir as ~/.ccs/instances/<name>.
+export type ClaudeLogin = { name: string; dir: string };
 
 // GET /api/config
 // raw: config.yaml as written (no defaults); effective: after defaults (durations in ms). Edit through ops on raw.

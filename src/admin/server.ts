@@ -14,6 +14,7 @@ import { READ_ONLY_MCP_TOOLS } from '../fence/constants.js';
 import type { State } from '../state/state.js';
 import type { Watcher } from '../teams/watcher.js';
 import type { ConfigApplyResult, ConfigView, ReloadResult } from './api-types.js';
+import { ccsLogins } from './claude-logins.js';
 import { applyOps, checkCandidate, ConfigProblems, type Doctor, listBackups, readConfigText, writeConfig } from './config-edit.js';
 import { eventsPage, messagesPage, overview, readEvents, requestsPage } from './views.js';
 
@@ -27,6 +28,7 @@ export type AdminDeps = {
   reload: () => Promise<ReloadResult>; // checks the config on disk like a save, and keeps the running one if it fails
   doctor?: Doctor;
   webDir?: string;
+  home?: string; // where ~/.ccs is looked up; tests point it at a fixture
   now?: () => Date;
 };
 
@@ -221,6 +223,7 @@ export class AdminServer {
       meta: {
         profiles: [...PROFILES], readOnlyMcpTools: READ_ONLY_MCP_TOOLS, models: [...new Set([...MODELS, ...inUse, live.cfg.classifier.model])],
         efforts: ['low', 'medium', 'high'], weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], builtinCapabilities: BUILTIN,
+        claudeLogins: ccsLogins(this.deps.home),
       },
     };
   }

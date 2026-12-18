@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Trash2, TriangleAlert } from 'lucide-react';
-import type { ConfigView } from '../api/types';
+import type { ClaudeLogin, ConfigView } from '../api/types';
 import { PendingBar, useConfigEditor } from '../components/pending-bar';
 import { Checkbox, ListField, NumberField, SelectField, Switch, TextField } from '../components/ui/controls';
 import { Confirm } from '../components/ui/overlay';
@@ -27,6 +27,34 @@ function useField(draft: Draft, effective: Obj) {
   const hint = (path: Path, fallback?: string): string | undefined => (raw(path) === undefined && getAt(effective, path) !== undefined ? 'Default' : fallback);
   const setText = (path: Path) => (v: string): void => (v.trim() === '' ? draft.remove(path) : draft.set(path, v.trim()));
   return { raw, value, str, dur, hint, setText, changed: draft.changed, set: draft.set, remove: draft.remove };
+}
+
+const LOGIN_PATH = ['auth', 'claude_config_dir'];
+const DEFAULT_DIR = '~/.claude';
+const CUSTOM = 'custom';
+
+// Default, a ccs account or a custom path, all stored as auth.claude_config_dir. Read from the draft, not the
+// effective config, so picking Default (which removes the key) does not show the running dir again.
+function ClaudeLoginField({ f, logins }: { f: ReturnType<typeof useField>; logins: ClaudeLogin[] }) {
+  const raw = f.raw(LOGIN_PATH);
+  const dir = typeof raw === 'string' ? raw : DEFAULT_DIR;
+  const changed = f.changed(LOGIN_PATH);
+  // Picking Custom changes nothing yet, so it is remembered here until another option is picked; clearing the path
+  // must not hide its field. The field is keyed on the saved config, so a save starts it afresh.
+  const [custom, setCustom] = useState(false);
+  const picked = custom ? CUSTOM : dir === DEFAULT_DIR ? DEFAULT_DIR : logins.some((l) => l.dir === dir) ? dir : CUSTOM;
+  const options = [{ value: DEFAULT_DIR, label: `Default (${DEFAULT_DIR})` }, ...logins.map((l) => ({ value: l.dir, label: `ccs: ${l.name}` })), { value: CUSTOM, label: 'Custom path…' }];
+  const pick = (v: string): void => {
+    setCustom(v === CUSTOM);
+    if (v === DEFAULT_DIR) f.remove(LOGIN_PATH);
+    else if (v !== CUSTOM) f.set(LOGIN_PATH, v);
+  };
+  return (
+    <>
+      <SelectField label="Claude login" value={picked} options={options} hint={picked === CUSTOM ? undefined : picked === DEFAULT_DIR ? 'Login and settings for subscription sessions' : <span className="mono">{dir}</span>} changed={changed} onChange={pick} />
+      {picked === CUSTOM && <TextField label="Claude config dir" mono value={typeof raw === 'string' ? raw : ''} placeholder={`${DEFAULT_DIR} (default)`} hint="Any Claude config dir, such as ~/.claude-work" changed={changed} onChange={(v) => { setCustom(true); f.setText(LOGIN_PATH)(v); }} />}
+    </>
+  );
 }
 
 function Lanes({ draft, effective }: { draft: Draft; effective: Obj }) {
@@ -157,7 +185,7 @@ function Content({ data, draft }: { data: ConfigView; draft: Draft }) {
           <SelectField label="Teammate sessions" value={f.str(['auth', 'teammates'])} options={AUTH} hint={f.hint(['auth', 'teammates'], "subscription uses the owner's login")} changed={f.changed(['auth', 'teammates'])} onChange={(v) => f.set(['auth', 'teammates'], v)} />
           <TextField label="Gateway base URL" mono value={f.str(['auth', 'base_url'])} placeholder="Direct to Anthropic" validate={baseUrlErr} hint="Optional https gateway for API-key sessions" changed={f.changed(['auth', 'base_url'])} onChange={f.setText(['auth', 'base_url'])} />
           <TextField label="API key keychain item" mono value={f.str(['auth', 'api_key_keychain_item'])} hint={f.hint(['auth', 'api_key_keychain_item'])} changed={f.changed(['auth', 'api_key_keychain_item'])} onChange={f.setText(['auth', 'api_key_keychain_item'])} />
-          <TextField label="Claude config dir" mono value={f.str(['auth', 'claude_config_dir'])} placeholder="~/.claude" hint={f.hint(['auth', 'claude_config_dir'], 'Login and settings for subscription sessions')} changed={f.changed(['auth', 'claude_config_dir'])} onChange={f.setText(['auth', 'claude_config_dir'])} />
+          <ClaudeLoginField key={data.text} f={f} logins={data.meta.claudeLogins ?? []} />
         </div>
       </Section>
 
