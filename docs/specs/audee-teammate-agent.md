@@ -366,6 +366,11 @@ It answers the audit-only question with "Post a needs-human-review note" (never 
 so the MR gets the skill's rendered note listing reviewed and unreviewed files instead of a free-form comment, and
 the review ends blocked; a re-run on the same head that skips the existing note counts as posted. Added 2026-11-27
 after automation-collection MR 36.
+It answers the skill's question about earlier threads with "Carry out the thread follow-ups": the session replies in,
+resolves or reopens only the threads on the action list that the skill's `prior-threads.py` wrote, all of them finding
+threads this account started. A major or minor finding whose author's reason two checkers confirmed in code no longer
+counts, so such an MR can end `ready` and be approved. Owner decision 2026-12-24, after one
+MR got the same answered finding in eight reviews. Needs glab-mcp 1.9.0 (`list_mr_threads`); with an older one the skill skips it.
 Finishing: the review session's input stays open while background work (the review workflow) runs. When a turn ends
 with no background work left and without the two closing lines, audee sends the same session one follow-up turn
 telling it to finish (review the diff itself if the workflow failed), publish and print the closing lines. Added
