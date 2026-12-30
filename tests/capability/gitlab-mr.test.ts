@@ -55,6 +55,7 @@ describe('gitlab-mr', () => {
     expect(noteHasPassAck({ body, author: { username: 'author' } }, sha, 'dat')).toBe(false);
     expect(noteHasPassAck({ body: body.replace('0123456789', '9999999999'), author: { username: 'dat' } }, sha, 'dat')).toBe(false);
     expect(noteHasPassAck({ body: body.replace('Verdict: PASS', 'Verdict: NEEDS WORK'), author: { username: 'dat' } }, sha, 'dat')).toBe(false);
+    expect(noteHasPassAck({ body: body.replace('Verdict: PASS', 'Verdict: incomplete, leak pass did not complete'), author: { username: 'dat' } }, sha, 'dat')).toBe(false);
     expect(noteHasPassAck({ author: { username: 'dat' } }, sha, 'dat')).toBe(false);
   });
 

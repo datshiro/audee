@@ -365,7 +365,9 @@ so a clean High-risk MR gets its PASS comment (which states the 2 human approval
 It answers the audit-only question with "Post a needs-human-review note" (never "Post the acknowledgement anyway"),
 so the MR gets the skill's rendered note listing reviewed and unreviewed files instead of a free-form comment, and
 the review ends blocked; a re-run on the same head that skips the existing note counts as posted. Added 2026-11-27
-after automation-collection MR 36.
+after automation-collection MR 36. The same answer covers the skill's goroutine-leak check (scorecard row 12) when it
+did not finish or left a spawn site undecided; the skill then never writes `Verdict: PASS`, so `noteHasPassAck` cannot
+match. Added 2026-12-31 with the skill's leak pass.
 It answers the skill's question about earlier threads with "Carry out the thread follow-ups": the session replies in,
 resolves or reopens only the threads on the action list that the skill's `prior-threads.py` wrote, all of them finding
 threads this account started. A major or minor finding whose author's reason two checkers confirmed in code no longer
