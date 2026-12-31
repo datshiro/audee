@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { READ_ONLY_MCP_TOOLS } from '../fence/constants.js';
+import { replyFirstWords } from '../render/html.js';
 import { ConfigSchema, type Config } from './schema.js';
 
 export function expandHome(p: string): string {
@@ -64,6 +65,11 @@ const RULES: Rule[] = [
     const chats = cfg.channels.teams.chats;
     if (chats.length === 0) problems.push('channels.teams.chats must list at least one chat');
     for (const c of chats) if (!CHAT.test(c)) problems.push(`channels.teams.chats: "${c}" is not a Teams chat id`);
+  },
+  function ownerKeyword(cfg, problems) {
+    const keyword = cfg.channels.teams.owner_keyword;
+    const refused = [...replyFirstWords, ...Object.keys(cfg.capabilities).map((name) => name.toLowerCase())]; // unavailableText names the capability first
+    if (refused.includes(keyword.toLowerCase())) problems.push(`channels.teams.owner_keyword: audee's own replies can start with "${keyword}", so a reply would call audee again`);
   },
   function regexes(cfg, problems) {
     compiles(cfg.channels.teams.mr_url_pattern, 'channels.teams.mr_url_pattern', problems);

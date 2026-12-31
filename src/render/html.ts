@@ -13,6 +13,10 @@ export function preEscape(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// The first word of every chat reply below, past any emoji, lowercased; tests/teams/reply-loop.test.ts keeps it complete.
+// audee posts as the owner, so the owner's keyword must not be one of them, or a reply could call audee again.
+export const replyFirstWords = ['bạn', 'mình', 'gửi', 'hàng', 'review', 'mr', 'chưa', 'đã', 'đang', 'code', 'kết', 'tra', 'câu', 'trả', 'trace', 'code_mapping', 'kb_query'];
+
 // ciel/actions.go:328-340
 export const queuedReply = '👀 <b>Mình đang review.</b> Có gì mình sẽ báo nhé.';
 export const failedReply = '❌ <b>Review MR này bị lỗi.</b> Mình sẽ xem lại.';
@@ -104,7 +108,7 @@ export function deniedText(capability: string): string {
 
 // A kind with no capability in the config: the owner has to enable it.
 export function unavailableText(capability: string): string {
-  return `<b>${escapeHTML(capability)}</b> chưa được bật. Hãy báo Đạt nhé.`;
+  return `⚠️ <b>${escapeHTML(capability)}</b> chưa được bật. Hãy báo Đạt nhé.`;
 }
 
 // The requester already has as many requests waiting as allowed.

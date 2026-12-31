@@ -28,6 +28,8 @@ const none = new AbortController().signal;
 // ciel/ciel_test.go:306 inboxJSON and trail_test.go:28 messageJSON, with chat ids that pass the allowlist rule
 const inboxJSON = (id: string, from: string, at: Date, content = `hello ${id}`, chatId = CHAT, messageType = 'message', displayName?: string): string =>
   JSON.stringify({ version: 1, chatId, meId: 'me-id', message: { id, messageType, createdDateTime: at.toISOString(), from: { user: { id: from, ...(displayName !== undefined ? { displayName } : {}) } }, body: { contentType: 'text', content } } });
+const ownerJSON = (id: string, content: string, at = new Date()): string => inboxJSON(id, 'owner', at, content).replace('"meId":"me-id"', '"meId":"owner"');
+const mentioningOwner = (json: string): string => json.replace('"body":', '"mentions":[{"mentioned":{"user":{"id":"owner"}}}],"body":');
 const file = (json: string): InboxFile => { const f = parseInboxFile(json); f.name = `${f.message.id}.json`; return f; };
 const msg = (from: string, html: string, id = '1', ...mentioned: string[]): ChatMessage => ({ id, messageType: 'message', createdDateTime: new Date().toISOString(), from: { user: { id: from } }, body: { contentType: 'html', content: html }, mentions: mentioned.map((m) => ({ mentioned: { user: { id: m } } })) });
 const decision = (d: { addressed_to_me: boolean; intent: string; mr_urls?: string[]; summary?: string }): RunResult => ({ isError: false, text: '{}', structured: { mr_urls: [], summary: '', ...d }, denials: [], toolUses: [], durationMs: 1 });
@@ -521,6 +523,78 @@ describe('watcher', () => {
     await watcher.handle(file(inboxJSON('1', 'colleague', new Date(), 'Dat ơi')), none);
     expect(inputs).toHaveLength(1);
     expect(inputs[0]).toMatchObject({ auth: 'api_key', apiKeyItem: 'audee-anthropic', baseUrl: 'https://gateway.example', options: { model: 'claude-opus-4-8' } });
+  });
+
+  it('queues a review the owner asks for with the keyword, with the usual dedupe and cooldown', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: decision({ addressed_to_me: true, intent: 'review_mr', mr_urls: [MR], summary: 'review MR' }) });
+    await watcher.handle(file(ownerJSON('1', 'audee review ' + MR)), none);
+    expect(state.pendingJobs()).toEqual([expect.objectContaining({ kind: 'review', mrUrl: MR, principal: 'teams:owner', chatId: CHAT })]);
+    expect(replies(outbox)).toEqual([{ version: 1, chatId: CHAT, mentionUserId: 'owner', html: replyHTML(queuedReply, MR) }]);
+    await watcher.handle(file(ownerJSON('1', 'audee review ' + MR)), none);
+    expect([inputs.length, replies(outbox).length]).toEqual([1, 1]);
+    await watcher.handle(file(ownerJSON('2', 'audee review ' + MR)), none);
+    expect(state.pendingJobs()).toHaveLength(1);
+    expect(saying(outbox, recentReply)).toBe(1);
+  });
+
+  it('queues the owner\'s kb_query without the keyword in the question', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: new Error('must not classify') });
+    await watcher.handle(file(ownerJSON('1791513774214', 'audee kb_query past segment hoạt động thế nào?')), none);
+    expect(state.pendingJobs()).toEqual([expect.objectContaining({ kind: 'kb_query', input: 'past segment hoạt động thế nào?', principal: 'teams:owner' })]);
+    expect(replies(outbox)).toEqual([{ version: 1, chatId: CHAT, mentionUserId: 'owner', html: kbQueryQueuedReply }]);
+    expect(inputs).toHaveLength(0);
+  });
+
+  it('ignores every other owner message', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: new Error('must not classify') });
+    const texts = ['review ' + MR, 'anh Dat kb_query one?', 'nhờ audee review ' + MR, 'audeex kb_query one?'];
+    for (const [i, t] of texts.entries()) await watcher.handle(file(ownerJSON(String(1791513774214 + i), t)), none);
+    expect(state.messages.map((r) => `${r.outcome}/${r.reason}`)).toEqual(texts.map(() => `${outcomeSkipped}/not a candidate`));
+    expect([inputs.length, state.pendingJobs().length, replies(outbox).length]).toEqual([0, 0, 0]);
+  });
+
+  it('ignores the keyword when it is turned off', async () => {
+    const { watcher, state, inputs } = harness({ teams: { chats: [CHAT], mrUrlPattern: MR_PATTERN, ownerKeyword: '' }, result: new Error('must not classify') });
+    await watcher.handle(file(ownerJSON('1', 'audee review ' + MR)), none);
+    expect(state.messages[0]).toMatchObject({ outcome: outcomeSkipped, reason: 'not a candidate' });
+    expect(inputs).toHaveLength(0);
+  });
+
+  it('gives an owner code mapping only the owner\'s earlier calls', async () => {
+    const { watcher, state, inputs } = harness({ result: decision({ addressed_to_me: true, intent: 'code_mapping', summary: 'map' }), teams: { chats: [CHAT], mrUrlPattern: MR_PATTERN, historySize: 6 } });
+    const t0 = Date.now() - 60_000;
+    const texts = ['audee map login log', '<at id="0">Dat</at> ' + mappingQueuedReply, 'lunch at 12?', 'audee code mapping a|b'];
+    for (const [i, t] of texts.entries()) {
+      const json = ownerJSON(String(1791513774214 + i), t, new Date(t0 + i * 1000));
+      await watcher.handle(file(i === 1 ? mentioningOwner(json) : json), none);
+    }
+    expect(state.pendingJobs().at(-1)?.input).toBe('Earlier message (line breaks lost):\nmap login log\n\nRequest:\ncode mapping a|b');
+    const earlier = inputs.at(-1)?.prompt.split('\n').filter((l) => l.startsWith('[')) ?? [];
+    expect(earlier.map((l) => /^\[[^\]]*\]/u.exec(l)?.[0])).toEqual(['[person-owner]', '[the user]', '[the user]', '[person-owner]']);
+    expect(earlier.map((l) => l.includes('[this message @mentions the user]'))).toEqual([true, false, false, true]);
+  });
+
+  it('ignores the keyword when the posting account is not the owner entry in people', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: new Error('must not classify') });
+    for (const [id, account] of [['1', 'colleague'], ['2', 'not-in-people']] as const) {
+      await watcher.handle(file(ownerJSON(id, 'audee review ' + MR).replaceAll('"owner"', `"${account}"`)), none);
+    }
+    expect(state.messages.map((r) => `${r.outcome}/${r.reason}`)).toEqual([`${outcomeSkipped}/not a candidate`, `${outcomeSkipped}/not a candidate`]);
+    expect([inputs.length, state.pendingJobs().length, replies(outbox).length]).toEqual([0, 0, 0]);
+  });
+
+  it('never answers its own replies to the owner', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: decision({ addressed_to_me: true, intent: 'review_mr', mr_urls: [MR], summary: 'review MR' }) });
+    await watcher.handle(file(ownerJSON('1', 'audee review ' + MR)), none);
+    await watcher.handle(file(ownerJSON('2', 'audee review ' + MR)), none);
+    await watcher.handle(file(ownerJSON('1791513774214', 'audee kb_query')), none);
+    const before = replies(outbox);
+    expect(before).toHaveLength(3);
+    for (const [i, r] of before.entries()) {
+      await watcher.handle(file(mentioningOwner(ownerJSON(String(1791513774300 + i), r.html))), none);
+    }
+    expect(replies(outbox)).toHaveLength(3);
+    expect([inputs.length, state.pendingJobs().length]).toEqual([2, 1]);
   });
 
   it('TestClassifierCarriesConfigDir', async () => {

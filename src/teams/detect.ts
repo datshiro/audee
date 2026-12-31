@@ -3,7 +3,7 @@ import type { Config } from '../config/schema.js';
 import { buildOptions } from '../fence/profiles.js';
 import { firstLine } from '../render/html.js';
 import type { RunInput, runAgent } from '../runner/run.js';
-import { type ChatMessage, sender } from './message.js';
+import { type ChatMessage, principalOf, sender } from './message.js';
 
 const TAG_RE = /<[^>]*>/gu;
 const SPACE_RE = /[\s\p{Zs}]+/gu;
@@ -79,7 +79,7 @@ export type ClassifySession = {
   signal: AbortSignal;
 };
 
-export type DetectorConfig = { aliases: string[]; mrUrlPattern: string };
+export type DetectorConfig = { aliases: string[]; mrUrlPattern: string; ownerKeyword: string; ownerIds: string[] };
 
 const WORD_EDGE = '[^\\p{L}\\p{N}_]';
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -106,27 +106,48 @@ export function triggersOf(cfg: Config): Trigger[] {
 export class Detector {
   readonly aliases: string[];
   private readonly mrRe: RegExp;
+  private readonly ownerCallRe: RegExp | undefined;
+  private readonly ownerIds: string[];
   meId: string;
 
   constructor(cfg: DetectorConfig, meId = '') {
     this.aliases = cfg.aliases;
     this.mrRe = new RegExp(cfg.mrUrlPattern, 'u');
+    this.ownerIds = cfg.ownerIds;
+    // Spaces and tags may come first, but not a tag that shows something: an @mention or emoji opens audee's own replies,
+    // and a quote holds someone else's words.
+    if (cfg.ownerKeyword !== '') this.ownerCallRe = new RegExp(`^((?:\\s|&nbsp;|<(?!(?:at|emoji|customemoji|img|blockquote)\\b)[^>]*>)*)${escapeRegExp(cfg.ownerKeyword)}(?=[\\s:,<]|&nbsp;|$)[:,]?`, 'iu');
     this.meId = meId;
   }
 
   static fromConfig(cfg: Config, meId = ''): Detector {
-    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern }, meId);
+    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern, ownerKeyword: cfg.channels.teams.owner_keyword, ownerIds: cfg.people.find((p) => p.owner)?.ids ?? [] }, meId);
   }
 
   mentionsMe(m: ChatMessage): boolean {
     return (m.mentions ?? []).some((x) => x.mentioned?.user?.id === this.meId);
   }
 
+  // The owner's message that starts with the keyword, as a teammate's @mention of the owner: keyword out, mention in.
+  // Any other message gives undefined; audee posts as the owner, so its own replies must never match.
+  ownerCall(m: ChatMessage): ChatMessage | undefined {
+    const content = m.body.content ?? '';
+    if (sender(m)?.id !== this.meId || !this.ownerIds.includes(principalOf(m) ?? '') || this.ownerCallRe?.test(content) !== true) return undefined;
+    return { ...m, body: { ...m.body, content: content.replace(this.ownerCallRe, '$1') }, mentions: [...(m.mentions ?? []), { mentioned: { user: { id: this.meId } } }] };
+  }
+
+  // The message as the rest of audee reads it. From the owner's account only a call keeps a mention of the owner: a reply
+  // of audee to the owner mentions them too, and must not pass for an earlier call.
+  asRequest(m: ChatMessage): ChatMessage {
+    return this.ownerCall(m) ?? (sender(m)?.id === this.meId ? { ...m, mentions: [] } : m);
+  }
+
   // detect.go:67-81: the cheap filter that decides whether a message is worth a model call.
   isCandidate(m: ChatMessage, text: string): boolean {
     if (m.messageType !== 'message') return false;
     const s = sender(m);
-    if (s === undefined || s.id === this.meId) return false;
+    if (s === undefined) return false;
+    if (s.id === this.meId) return this.ownerCall(m) !== undefined;
     if (this.mentionsMe(m) || this.mrRe.test(text)) return true;
     const lower = text.toLowerCase();
     return this.aliases.some((a) => a !== '' && lower.includes(a.toLowerCase()));
@@ -166,11 +187,12 @@ export class Detector {
     return out + '\nNEW message:\n' + this.line(msg);
   }
 
-  // detect.go:182-195: speakers are "the user" or a stable pseudonym, so no colleague names reach the model.
+  // detect.go:182-195: speakers are "the user" or a stable pseudonym, so no colleague names reach the model. An owner call
+  // gets a pseudonym too: the classifier looks for requests made to the user, not by the user.
   line(m: ChatMessage): string {
     let who = 'someone';
     const s = sender(m);
-    if (s !== undefined) who = s.id === this.meId ? 'the user' : 'person-' + shortId(s.id);
+    if (s !== undefined) who = s.id === this.meId && !this.mentionsMe(m) ? 'the user' : 'person-' + shortId(s.id);
     let text = plainText(m);
     if (this.mentionsMe(m)) text += ' [this message @mentions the user]';
     return `[${who}] ${text}`;
@@ -213,7 +235,8 @@ export class Detector {
       throw new ClassifyError('decode decision: not a decision object', 'classify returned no decision');
     }
     const urls = Array.isArray(s['mr_urls']) ? s['mr_urls'].filter((x): x is string => typeof x === 'string') : [];
-    return { addressedToMe: s['addressed_to_me'], intent: s['intent'], mrUrls: this.validMRURLs(urls, history, msg), summary: typeof s['summary'] === 'string' ? s['summary'] : '' };
+    // An owner message only gets here through ownerCall, and the keyword addresses audee whatever the model says.
+    return { addressedToMe: s['addressed_to_me'] || sender(msg)?.id === this.meId, intent: s['intent'], mrUrls: this.validMRURLs(urls, history, msg), summary: typeof s['summary'] === 'string' ? s['summary'] : '' };
   }
 }
 

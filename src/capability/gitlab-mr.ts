@@ -38,6 +38,7 @@ export function approvalDecision(i: {
   if (i.requesterGitlab === undefined) return { approve: false, why: 'chưa map tài khoản GitLab của bạn' };
   if (same(i.requesterGitlab, after.author_username)) return { approve: false, why: 'bạn là tác giả MR' };
   if (same(i.ownerGitlab, after.author_username)) return { approve: false, why: 'MR của Đạt, cần người khác approve' };
+  if (same(i.requesterGitlab, i.ownerGitlab)) return { approve: false, why: 'Đạt tự nhờ review nên mình không tự approve' };
   if (!after.user_can_approve) return { approve: false, why: 'tài khoản Đạt không approve được MR này' };
   if (after.user_has_approved) return { approve: false, why: 'Đạt đã approve trước đó' };
   return { approve: true, sha: after.sha };

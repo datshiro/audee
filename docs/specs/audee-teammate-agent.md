@@ -394,6 +394,7 @@ stays in that process. It approves only when all of these hold:
 - the owner's PASS acknowledgement for that head is on the MR;
 - the requester has `people[].gitlab` and is not the author;
 - the owner has `people[].gitlab` and is not the author;
+- the requester is not the owner: the owner's own request (see `owner_keyword` under Architecture) is never auto-approved;
 - GitLab says the owner can approve and has not approved yet.
 The approve call carries the reviewed head SHA, so GitLab refuses it if the MR moved. Any GitLab error means no
 approval. This is an exception to the No-Self-Approval invariant, accepted by the owner: a review session judges the
@@ -401,9 +402,9 @@ MR and audee approves under the owner's name. A review already running keeps the
 the flag off does not stop it.
 Accepted residual risk: the review session reads MR content the author controls and posts notes as the owner, so a
 prompt injection that makes the session print `ready` and post a PASS acknowledgement would pass every check above.
-The checks stop self-approval by the requester, approval of a moved head and approval of the owner's own MR; they do
-not prove the review is sound. GitLab's required-approvals rules stay the backstop, and every approval notifies the
-owner.
+The checks stop self-approval by the requester (the owner included), approval of a moved head and approval of the
+owner's own MR; they do not prove the review is sound. GitLab's required-approvals rules stay the backstop, and every
+approval notifies the owner.
 Validation: unit tests only; live check pending.
 
 Ticket check: review sessions get no claude.ai connectors, so the Jira ticket was never read ("ticket not checked"
@@ -439,8 +440,21 @@ Teams chats ──(Power Automate "Ciel Teams Inbox Poller", every minute)──
                                     Teams reply as the owner, @mentioning the requester; a file goes to /Ciel/files with a share link
 ```
 
-- A message is a candidate only if it @mentions the owner, names an alias (`Dat`, `Đạt`) or carries an MR URL, and is not
-  from the owner (audee posts as the owner, so it never reacts to the owner's own messages).
+- A teammate's message is a candidate only if it @mentions the owner, names an alias (`Dat`, `Đạt`) or carries an MR URL.
+- The owner's message is a candidate only if its text starts with `channels.teams.owner_keyword` (default `audee`; `""` turns
+  it off), in any case, followed by a space, `:`, `,`, a tag or the end of the text: `audee review <MR URL>`,
+  `audee: kb_query …`, but not `audee's …`, `audee-dev …` or `audee.yaml`. The posting account must be the `people` entry with
+  `owner: true`. The keyword is taken out and the message is then handled like a teammate's that @mentions the owner, for
+  every capability, with the same grants, dedupe, cooldown and limits. For code mapping, only the owner's earlier calls are
+  added as context. Owner decision 2026-12-31; until then audee ignored everything the owner sent.
+- Every other message from the owner is ignored, and a mention of the owner in it does not count. audee posts as the owner,
+  so this is the loop guard. The keyword must not be a word audee's replies start with: the config refuses
+  `replyFirstWords` (`src/render/html.ts`, the first word of every reply past its emoji) and the capability names. A keyword
+  after an @mention, an emoji or image tag or a `<blockquote>` does not count either. The @mention of the requester is not
+  part of the guard: the replies the poller delivered on 2026-12-28 to 31 carried none.
+- Known limits of owner calls: one that is not a review, a code mapping or a trigger word gets no chat answer, only a desktop
+  notification; `owner_keyword` has no dashboard field; `tests/teams/reply-loop.test.ts` lists the reply-building functions
+  by hand, so a new one must be added there.
 - Unknown senders are never classified; one that @mentions the owner gets a refusal. People without the grant get
   `deniedText`.
 - After a review, audee itself (not the session) may approve a `ready` MR as the owner when `review.auto_approve` is

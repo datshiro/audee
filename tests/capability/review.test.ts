@@ -148,6 +148,17 @@ describe('review', () => {
     expect(out.event).toMatchObject({ status: 'approved' });
   });
 
+  it('never approves on the owner\'s own request', async () => {
+    const gl = fakeGitlab();
+    const { ctx } = harness(READY, AUTO, gl.factory);
+    const owner = resolvePerson(ctx.cfg, 'teams:owner');
+    if (owner === undefined) throw new Error('no owner');
+    const out = await review({ ...ctx, person: owner, job: { ...ctx.job, principal: 'teams:owner' } });
+    expect(gl.calls.filter((c) => c.startsWith('approve:'))).toEqual([]);
+    expect(out.reply?.html).toContain('chờ Đạt approve: Đạt tự nhờ review nên mình không tự approve');
+    expect(out.event).toMatchObject({ status: 'ready' });
+  });
+
   it('does not approve when a guard fails', async () => {
     const cases: Array<[string, ReturnType<typeof fakeGitlab>, Parameters<typeof testConfig>[0], string]> = [
       ['requester is the author', fakeGitlab({ author_username: 'kha' }), AUTO, 'chờ Đạt approve: bạn là tác giả MR'],

@@ -134,7 +134,7 @@ export class Watcher {
 
   // Throws when the message should be retried (a failed classify). The message is marked seen once classified.
   async handle(f: InboxFile, signal: AbortSignal): Promise<void> {
-    const msg = f.message;
+    let msg = f.message;
     if (!this.cfg.channels.teams.chats.includes(f.chatId)) {
       this.skip(f, 'chat not allowed');
       return;
@@ -150,6 +150,7 @@ export class Watcher {
       return;
     }
     const candidate = this.detector.isCandidate(msg, plainText(msg));
+    msg = this.detector.asRequest(msg);
     const principal = principalOf(msg);
     const person = principal === undefined ? undefined : resolvePerson(this.cfg, principal);
     if (person === undefined) {
@@ -383,12 +384,13 @@ export class Watcher {
     return out;
   }
 
-  // watcher.go:293-303: the request as laid out, after the sender's earlier remembered messages.
+  // watcher.go:293-303: the request as laid out, after the sender's earlier remembered messages. For the owner only
+  // earlier calls count: the rest are ignored messages and audee's own replies.
   mappingInput(chatId: string, msg: ChatMessage): string {
     let out = '';
     const who = sender(msg)?.id;
     for (const m of this.history(chatId, msg)) {
-      if (sender(m)?.id === who) out += 'Earlier message (line breaks lost):\n' + (m.body.content ?? '') + '\n\n';
+      if (sender(m)?.id === who && (who !== this.detector.meId || this.detector.mentionsMe(m))) out += 'Earlier message (line breaks lost):\n' + (m.body.content ?? '') + '\n\n';
     }
     return out + 'Request:\n' + requestText(msg);
   }

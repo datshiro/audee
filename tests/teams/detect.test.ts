@@ -10,7 +10,7 @@ import { testConfig } from '../helpers/test-config.js';
 
 // ciel/ciel_test.go:17-36
 const MR_PATTERN = 'https://gitlab\\.example\\.com/[^\\s"\'<>]+/-/merge_requests/\\d+';
-const testDetector = (): Detector => new Detector({ aliases: ['Dat', 'anh Đạt'], mrUrlPattern: MR_PATTERN }, 'me-id');
+const testDetector = (ownerKeyword = 'audee'): Detector => new Detector({ aliases: ['Dat', 'anh Đạt'], mrUrlPattern: MR_PATTERN, ownerKeyword, ownerIds: ['teams:me-id'] }, 'me-id');
 const msg = (from: string, html: string, ...mentioned: string[]): ChatMessage => ({
   id: '1', messageType: 'message', from: { user: { id: from } }, body: { contentType: 'html', content: html },
   mentions: mentioned.map((id) => ({ mentioned: { user: { id } } })),
@@ -59,6 +59,61 @@ describe('detector', () => {
     const real = parseInboxFile(fixture('inbox-real-text.json')).message;
     expect(plainText(real)).toBe('Oke lát a gửi');
     expect(d.isCandidate(real, plainText(real))).toBe(false);
+  });
+
+  it('takes an owner message only when it starts with the keyword', () => {
+    const d = testDetector();
+    const mr = 'https://gitlab.example.com/g/p/-/merge_requests/12';
+    const calls: Array<[string, string]> = [
+      ['audee review ' + mr, 'review ' + mr],
+      [`<p>Audee: review <a href="${mr}">MR</a></p>`, `review MR ${mr}`],
+      ['<attachment id="1"></attachment>\n<p>&nbsp;<strong>AUDEE:</strong> kb_query x</p>', 'kb_query x'],
+      ['audee', ''],
+    ];
+    for (const [html, want] of calls) {
+      const m = msg('me-id', html);
+      expect(d.isCandidate(m, plainText(m)), html).toBe(true);
+      const call = d.ownerCall(m);
+      if (call === undefined) throw new Error(`not a call: ${html}`);
+      expect(plainText(call), html).toBe(want);
+      expect(d.mentionsMe(call), html).toBe(true);
+    }
+    const ignored = [mr, 'anh Dat review ' + mr, 'nhờ audee review ' + mr, `${mr} audee`, 'audeex review ' + mr, 'audee_x review ' + mr, '<at id="0">audee</at> review ' + mr,
+      "audee's review " + mr, 'audee-dev is down ' + mr, 'audee.yaml ' + mr, `<blockquote><p>audee review ${mr}</p></blockquote><p>ok</p>`, `<emoji alt="👀"></emoji> audee review ${mr}`, `<p><img alt="👀"> audee review ${mr}</p>`];
+    for (const html of ignored) {
+      const m = msg('me-id', html, 'me-id');
+      expect(d.isCandidate(m, plainText(m)), html).toBe(false);
+      expect(d.ownerCall(m), html).toBeUndefined();
+    }
+    const off = msg('me-id', 'audee review ' + mr);
+    expect(testDetector('').isCandidate(off, plainText(off))).toBe(false);
+  });
+
+  it('takes the keyword only from the owner entry in people', () => {
+    const d = new Detector({ aliases: [], mrUrlPattern: MR_PATTERN, ownerKeyword: 'audee', ownerIds: ['teams:someone-else'] }, 'me-id');
+    const m = msg('me-id', 'audee review https://gitlab.example.com/g/p/-/merge_requests/12');
+    expect(d.isCandidate(m, plainText(m))).toBe(false);
+  });
+
+  it('treats the keyword from a teammate as any other word', () => {
+    const d = testDetector();
+    const lunch = msg('colleague', 'audee lunch at 12?');
+    expect(d.isCandidate(lunch, plainText(lunch))).toBe(false);
+    const review = msg('colleague', 'audee review https://gitlab.example.com/g/p/-/merge_requests/12');
+    expect(d.isCandidate(review, plainText(review))).toBe(true);
+    expect(d.ownerCall(review)).toBeUndefined();
+    expect(d.kbQueryQuestion(msg('colleague', 'audee kb_query foo'))).toEqual(['', false]);
+  });
+
+  it('classifies an owner call as a request made to the user', async () => {
+    const d = testDetector();
+    const inputs: RunInput[] = [];
+    const call = d.ownerCall(msg('me-id', 'audee review https://gitlab.example.com/g/p/-/merge_requests/5'));
+    if (call === undefined) throw new Error('not a call');
+    const dec = await d.classify([msg('me-id', 'earlier')], call, session(decision({ addressed_to_me: false, intent: 'review_mr', mr_urls: ['https://gitlab.example.com/g/p/-/merge_requests/5'], summary: '' }), inputs));
+    expect(dec).toMatchObject({ addressedToMe: true, mrUrls: ['https://gitlab.example.com/g/p/-/merge_requests/5'] });
+    expect(inputs[0]?.prompt).toContain('[the user] earlier\n');
+    expect(inputs[0]?.prompt).toContain('NEW message:\n[person-me-id] review https://gitlab.example.com/g/p/-/merge_requests/5 [this message @mentions the user]');
   });
 
   // ciel/ciel_test.go:95
@@ -166,6 +221,14 @@ describe('detector', () => {
     expect(d.capabilityToken(triggers, msg('colleague', 'Dat iam_trace'))).toEqual({ capability: 'iam_trace', question: '' });
     expect(d.capabilityToken(triggers, msg('colleague', 'Dat iam_trace giúp mình với'))).toEqual({ capability: 'iam_trace', question: '' });
     expect(d.capabilityToken(triggers, msg('colleague', '<at>Đạt (6)</at> iam_trace', 'me-id'))).toEqual({ capability: 'iam_trace', question: '' });
+  });
+
+  it('leaves the owner keyword out of the iam_trace request', () => {
+    const triggers = triggersOf(testConfig({ iamTrace: {} }));
+    const d = testDetector();
+    const call = d.ownerCall(msg('me-id', '<p>audee check u1 campaign 12 iam_trace</p>'));
+    if (call === undefined) throw new Error('not a call');
+    expect(d.capabilityToken(triggers, call)).toEqual({ capability: 'iam_trace', question: 'check u1 campaign 12 iam_trace' });
   });
 
   it('leaves @mention names out of the iam_trace request', () => {

@@ -26,7 +26,7 @@ export type TestConfigOptions = {
   mcpServers?: Record<string, Record<string, unknown>>; // audee's own mcp_servers
   onedriveDir?: string;
   mapping?: { skillDir?: string; skillSource?: string; prompt?: string };
-  teams?: { chats?: string[]; aliases?: string[]; mrUrlPattern?: string; historySize?: number; quietAfter?: string; shadow?: boolean; workHours?: { days: string[]; start: string; end: string } };
+  teams?: { chats?: string[]; aliases?: string[]; ownerKeyword?: string; mrUrlPattern?: string; historySize?: number; quietAfter?: string; shadow?: boolean; workHours?: { days: string[]; start: string; end: string } };
   authOwner?: 'subscription' | 'api_key';
 };
 
@@ -62,6 +62,7 @@ export function testConfig(o: TestConfigOptions = {}): Config {
     `onedrive_dir: ${q(o.onedriveDir ?? dir)}`,
     `chats: [${(o.teams?.chats ?? ['19:abc@thread.v2']).map(q).join(', ')}]`,
     o.teams?.aliases !== undefined ? `aliases: [${o.teams.aliases.map(q).join(', ')}]` : '',
+    o.teams?.ownerKeyword !== undefined ? `owner_keyword: ${q(o.teams.ownerKeyword)}` : '',
     o.teams?.mrUrlPattern !== undefined ? `mr_url_pattern: ${q(o.teams.mrUrlPattern)}` : '',
     o.teams?.historySize !== undefined ? `history_size: ${o.teams.historySize}` : '',
     o.teams?.quietAfter !== undefined ? `quiet_after: ${o.teams.quietAfter}` : '',
