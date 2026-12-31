@@ -106,7 +106,8 @@ export type ConfigMeta = {
   profiles: string[];
   readOnlyMcpTools: Record<string, string[]>; // the only MCP tools an mcp_read capability may list
   models: string[]; // suggestions; any model id is accepted
-  efforts: string[];
+  efforts: string[]; // classifier
+  capabilityEfforts: string[];
   weekdays: string[];
   builtinCapabilities: string[]; // review, code_mapping, kb_query: names with built-in defaults
   claudeLogins: ClaudeLogin[]; // ccs accounts, offered for auth.claude_config_dir
