@@ -153,6 +153,7 @@ async function withGitLab<T>(ctx: CapabilityContext, fn: (gl: GitLabMr) => Promi
   }
 }
 
+const stoppedReason = 'review bị dừng giữa chừng, thiếu kết quả';
 const postingTools = ['mcp__gitlab__comment_mr', 'mcp__gitlab__post_review_findings'];
 const fallbackNoteReason = 'phiên review bị lỗi';
 const maxNoteReasonChars = 300;
@@ -210,6 +211,7 @@ export const review: Capability = async (ctx) => {
   } catch (e) {
     return fail((e as Error).message, result);
   }
+  if (result.workStopped === true && res.status === 'ready') res = { ...res, status: 'unreviewable', statusReason: stoppedReason };
   if (!res.posted) await noteIfSilent(res.statusReason, result);
   const base = { ...sessionEvent(result, Date.now() - started), kind: 'review', mrUrl };
   if (res.status === 'ready' && cap.auto_approve) {

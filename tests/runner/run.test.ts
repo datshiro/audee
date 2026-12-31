@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { InterruptedError, runAgent } from '../../src/runner/run.js';
+import { InterruptedError, runAgent, type RunInput } from '../../src/runner/run.js';
 
 const fixture = (name: string): string => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 const SLOW = fixture('fake-claude-slow.sh');
@@ -135,7 +135,8 @@ describe('runner', () => {
   describe('follow-up turn', () => {
     const task = { task_id: 't1', task_type: 'local_workflow', description: 'review' };
     const tasks = (list: unknown[]): unknown => ({ type: 'system', subtype: 'background_tasks_changed', tasks: list });
-    async function stream(turns: unknown[][], followUp?: (text: string) => string | undefined) {
+    const init = { type: 'system', subtype: 'init', session_id: 's', uuid: 'i' };
+    async function stream(turns: unknown[][], followUp?: (text: string) => string | undefined, limits: Pick<RunInput, 'stoppedAfterMs' | 'stalledAfterMs'> = {}) {
       const dir = await mkdtemp(join(tmpdir(), 'audee-run-'));
       const log = join(dir, 'inputs');
       await writeFile(log, '');
@@ -144,6 +145,7 @@ describe('runner', () => {
         options: { pathToClaudeCodeExecutable: STREAM }, prompt: 'review it', timeoutMs: 10_000, auth: 'subscription',
         extraEnv: { FAKE_TURNS: JSON.stringify(turns), FAKE_STREAM_LOG: log },
         ...(followUp !== undefined ? { followUp: (t: string) => { asked.push(t); return followUp(t); } } : {}),
+        ...limits,
       });
       const inputs = (await readFile(log, 'utf8')).split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as string);
       return { res, inputs, asked };
@@ -167,6 +169,28 @@ describe('runner', () => {
       expect(asked).toEqual(['DONE']);
       expect(inputs).toEqual(['review it']);
       expect(res.text).toBe('DONE');
+    }, 20_000);
+
+    // What the CLI does at its budget cap: it stops the workflow and starts no turn, so no result follows.
+    it('ends the turn itself when background work is stopped without one', async () => {
+      const { res, inputs, asked } = await stream([[tasks([task]), { result: 'waiting' }, tasks([])], [{ result: 'DONE' }]], (t) => (t.includes('DONE') ? undefined : 'finish it'), { stoppedAfterMs: 1000 });
+      expect(asked).toEqual(['waiting']);
+      expect(inputs).toEqual(['review it', 'finish it']);
+      expect(res.text).toBe('DONE');
+      expect(res.workStopped).toBe(true);
+    }, 20_000);
+
+    it('does not take a slow turn after background work for a stop', async () => {
+      const { res, inputs } = await stream([[tasks([task]), { result: 'waiting' }, tasks([]), init, { delay: 3000 }, { result: 'DONE' }]], (t) => (t.includes('DONE') ? undefined : 'finish it'), { stoppedAfterMs: 1000 });
+      expect(inputs).toEqual(['review it']);
+      expect(res.text).toBe('DONE');
+      expect(res.workStopped).toBe(false);
+    }, 20_000);
+
+    it('gives up on background work that reports no progress', async () => {
+      const started = Date.now();
+      await expect(stream([[tasks([task]), { result: 'waiting' }, { delay: 9000 }, tasks([]), { result: 'DONE' }]], () => undefined, { stalledAfterMs: 1000 })).rejects.toThrow('no progress for 1000 ms');
+      expect(Date.now() - started).toBeLessThan(6000);
     }, 20_000);
 
     it('ignores ambient tasks', async () => {

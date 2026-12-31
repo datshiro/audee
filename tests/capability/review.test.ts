@@ -72,6 +72,13 @@ describe('review', () => {
     }
   });
 
+  it('never reports ready when background work was stopped', async () => {
+    const gl = fakeGitlab();
+    const out = await review(harness({ ...READY, workStopped: true }, AUTO, gl.factory).ctx);
+    expect(out.event).toMatchObject({ status: 'unreviewable' });
+    expect(gl.calls.filter((c) => c.startsWith('approve'))).toEqual([]);
+  });
+
   it('parses the REVIEW_STATUS line', () => {
     const none = 'the review did not report a status';
     const cases: Array<[string, RunResult, boolean, string, string, string]> = [
