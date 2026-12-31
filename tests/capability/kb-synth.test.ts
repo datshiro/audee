@@ -100,6 +100,13 @@ describe('kb_query gather and synthesise', () => {
     expect(r['diagrams']).toEqual([]); // the uncited step went, and a diagram may show it
   });
 
+  it('runs both sessions at the configured effort', async () => {
+    const h = harness(result(gathered()), result(synthesised()));
+    h.ctx.cfg.capabilities['kb_query']!.effort = 'medium';
+    await kbQuery(h.ctx);
+    expect(h.inputs.map((i) => i.options.effort)).toEqual(['medium', 'medium']);
+  });
+
   it('marks a reason not recorded when its source is not a kb entry of the pack', async () => {
     const a = synthesised();
     (reading(a)['purpose'] as Obj)['source'] = 'E9';

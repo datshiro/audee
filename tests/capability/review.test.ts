@@ -12,6 +12,7 @@ import { REVIEW_DENIED_TOOLS } from '../../src/fence/constants.js';
 import type { Job } from '../../src/queue/job.js';
 import { failedReply } from '../../src/render/html.js';
 import { InterruptedError, type RunInput, type RunResult } from '../../src/runner/run.js';
+import { captureSession, flagValues } from '../helpers/capture-argv.js';
 import { testConfig } from '../helpers/test-config.js';
 
 const USER_CONFIG = fileURLToPath(new URL('../fixtures/claude-user-config.json', import.meta.url));
@@ -311,6 +312,17 @@ capabilities:
     expect(inputs[0]?.prompt.startsWith('/apo-review-mr ' + MR)).toBe(true);
     expect(inputs[0]?.timeoutMs).toBe(45 * 60_000);
     expect(inputs[0]?.auth).toBe('api_key');
+  });
+
+  it('runs at the configured effort, and leaves it to Claude Code when unset', async () => {
+    const { ctx, inputs } = harness(text('REVIEW_POSTED: yes'));
+    await review(ctx);
+    expect(inputs[0]?.options).not.toHaveProperty('effort');
+    ctx.cfg.capabilities['review']!.effort = 'high';
+    await review(ctx);
+    expect(inputs[1]?.options).toEqual({ ...inputs[0]?.options, effort: 'high', hooks: expect.anything() });
+    const { argv } = await captureSession(inputs[1]!.options);
+    expect(flagValues(argv, '--effort')).toEqual(['high']);
   });
 
   it('TestReviewDeniesConfiguredUserConfig', async () => {

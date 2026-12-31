@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 const KEPT = ['PATH', 'HOME', 'USER', 'LANG', 'TMPDIR', 'SSH_AUTH_SOCK'] as const;
 
 export function sessionEnv(opts: { tmpdir?: string }, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env: Record<string, string> = {};
+  // No session consults the advisor, whatever advisorModel the settings it loads name.
+  const env: Record<string, string> = { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1' };
   for (const name of KEPT) {
     const value = base[name];
     if (value !== undefined) env[name] = value;

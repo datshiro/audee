@@ -7,11 +7,11 @@ import type { Event } from '../events.js';
 import type { RunInput, RunResult } from '../runner/run.js';
 import type { CapabilityContext } from './types.js';
 
-// The RunInput every capability builds: the profile's options, the config timeout, the person's auth and the
-// shutdown signal. Nothing else reaches the session.
+// The RunInput every capability builds: the profile's options, the config effort and timeout, the person's auth and
+// the shutdown signal. Nothing else reaches the session.
 export function sessionInput(ctx: CapabilityContext, cap: CapabilityConfig, options: Options, prompt: string, extra: { tmpdir?: string } = {}): RunInput {
   return {
-    options,
+    options: cap.effort === undefined ? options : { ...options, effort: cap.effort },
     prompt,
     timeoutMs: cap.timeout,
     ...authSettings(ctx.cfg, authFor(ctx.cfg, ctx.person)),

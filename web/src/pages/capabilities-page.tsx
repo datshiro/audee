@@ -147,8 +147,9 @@ function CapabilityCard({ name, view, effective, draft, meta, lanes, grantees, o
         </div>
       </header>
       <div className="space-y-4 px-4 py-4 sm:px-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <TextField className="lg:col-span-2" label="Model" mono list={MODELS_LIST} value={String(val('model') ?? '')} hint={isDefault('model')} changed={draft.changed(p('model'))} onChange={(v) => (v.trim() === '' ? draft.remove(p('model')) : draft.set(p('model'), v.trim()))} />
+          <SelectField label="Effort" value={String(val('effort') ?? '')} options={[{ value: '', label: 'Inherit' }, ...(meta.capabilityEfforts ?? [])]} hint={explicit('effort') ? undefined : 'Claude Code decides'} changed={draft.changed(p('effort'))} onChange={(v) => (v === '' ? draft.remove(p('effort')) : draft.set(p('effort'), v))} />
           <SelectField label="Lane" value={String(val('lane') ?? '')} options={lanes} changed={draft.changed(p('lane'))} onChange={(v) => draft.set(p('lane'), v)} />
           <NumberField label="Budget (USD)" step={0.5} value={num(val('budget_usd'))} hint={isDefault('budget_usd') ?? 'Per session'} placeholder="No cap" changed={draft.changed(p('budget_usd'))} onChange={setOptNum('budget_usd')} />
           <TextField label="Timeout" mono value={timeout} hint={isDefault('timeout') ?? 'e.g. 45m, 2h'} validate={durationError} changed={draft.changed(p('timeout'))} onChange={(v) => draft.set(p('timeout'), v.trim())} />

@@ -8,7 +8,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import type { Config } from '../config/schema.js';
-import { PROFILES } from '../config/schema.js';
+import { EFFORTS, PROFILES } from '../config/schema.js';
 import { runDoctor } from '../doctor.js';
 import { READ_ONLY_MCP_TOOLS } from '../fence/constants.js';
 import type { State } from '../state/state.js';
@@ -222,7 +222,7 @@ export class AdminServer {
       path: this.deps.configPath, text, raw, effective: live.cfg as unknown as Record<string, unknown>, backups: listBackups(this.deps.configPath),
       meta: {
         profiles: [...PROFILES], readOnlyMcpTools: READ_ONLY_MCP_TOOLS, models: [...new Set([...MODELS, ...inUse, live.cfg.classifier.model])],
-        efforts: ['low', 'medium', 'high'], weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], builtinCapabilities: BUILTIN,
+        efforts: ['low', 'medium', 'high'], capabilityEfforts: [...EFFORTS], weekdays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], builtinCapabilities: BUILTIN,
         claudeLogins: ccsLogins(this.deps.home),
       },
     };

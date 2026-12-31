@@ -295,6 +295,24 @@ describe('admin server', () => {
     await s.server.close();
   });
 
+  it('sets a capability effort, clears it back to inherit and refuses an unknown level', async () => {
+    const s = await started();
+    const patch = (op: object) => s.call('/api/config', { method: 'PATCH', body: JSON.stringify({ ops: [{ path: ['capabilities', 'review', 'effort'], ...op }] }) });
+    const view = async () => (await (await s.call('/api/config')).json()) as ConfigView;
+    const raw = async () => ((await view()).raw['capabilities'] as Record<string, unknown>)['review'];
+    expect((await view()).meta.capabilityEfforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect((await patch({ value: 'high' })).status).toBe(200);
+    expect(await raw()).toMatchObject({ effort: 'high' });
+    expect(loadConfig(s.configPath).capabilities['review']?.effort).toBe('high');
+    const bad = await patch({ value: 'turbo' });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { problems: string[] }).problems.join()).toContain('capabilities.review.effort');
+    expect(await raw()).toMatchObject({ effort: 'high' });
+    expect((await patch({ delete: true })).status).toBe(200);
+    expect(await raw()).not.toHaveProperty('effort');
+    await s.server.close();
+  });
+
   it('offers the ccs accounts as Claude logins', async () => {
     const s = await started();
     const view = (await (await s.call('/api/config')).json()) as ConfigView;
