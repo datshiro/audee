@@ -60,6 +60,19 @@ describe('config', () => {
   it('TestConfigRejectsIamTraceServerInMcpRead', () => expect(rejection('mcp-read-iam-trace.yaml')).toContain('mcp server "iam-trace" is not a read-only server audee allows'));
   it('TestConfigRejectsIamTraceAsMcpReadTrigger', () => expect(rejection('mcp-read-trigger-iam-trace.yaml')).toContain('not be kb_query or iam_trace'));
 
+  it('takes an SDK effort level on a capability, and none by default', () => {
+    const cfg = testConfig();
+    const path = join(cfg.data_dir, 'config.yaml');
+    expect(cfg.capabilities['review']).not.toHaveProperty('effort');
+    const text = readFileSync(path, 'utf8');
+    const withEffort = (level: string): string => {
+      writeFileSync(path, text.replace('review: { profile: review,', `review: { profile: review, effort: ${level},`));
+      return path;
+    };
+    for (const level of ['low', 'medium', 'high', 'xhigh', 'max']) expect(loadConfig(withEffort(level)).capabilities['review']?.effort).toBe(level);
+    expect(() => loadConfig(withEffort('ultracode'))).toThrow('capabilities.review.effort');
+  });
+
   it('TestConfigGatewayMustBeHttps', () => {
     const example = readFileSync(EXAMPLE, 'utf8');
     const write = (url: string): string => {

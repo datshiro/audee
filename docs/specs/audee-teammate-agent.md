@@ -485,6 +485,19 @@ different version than the fences were verified on (`src/fence/verified.ts`); re
 - Subscription sessions run the installed `claude` command through `deploy/claude.sh` on the config dir
   `auth.claude_config_dir` (default `~/.claude`: its login and settings), owner decision 2026-10-27. From 2026-10-22
   they ran through `deploy/claude-hack.sh` on `~/.claude-hack`. API-key sessions keep the SDK's bundled Claude Code.
+- Two kinds of session load that dir's `settings.json`: `review` (user, project and local settings) and message triage (the
+  `classifier` profile without its own system prompt). Every other session loads no settings.
+- Owner decision 2026-12-31, advisor: no audee session uses it, whatever `advisorModel` those settings name. `sessionEnv`
+  sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for every session, which also covers its subagents and workflow agents; there is
+  no config key. In one large review, 20 advisor calls were over half of the workflow's cost.
+- Owner decision 2026-12-31, effort: reviews run at `high`, set by the optional `capabilities.<name>.effort` (`low`, `medium`,
+  `high`, `xhigh`, `max`). It is passed as `--effort` to every session of that capability (except the `iam_trace` extractor,
+  which keeps `classifier.effort`) and wins over `effortLevel` and `modelSettings` in the settings, also for subagents and
+  workflow agents on the session's model. An agent that sets its own `effort` keeps it (two `low` agents in the review
+  workflow). Without the key, a review follows the settings it loads.
+- Checked live 2026-12-31 on Claude Code 2.1.358 with the review profile and settings naming `advisorModel: fable` and
+  `xhigh`: without the two changes the session ran at `xhigh` and called the advisor; with them the main session, a subagent
+  and workflow agents ran at `high` (one with its own `low` stayed at `low`), and no advisor was attached or billed.
 - To switch login, set `auth.claude_config_dir` (dashboard Settings, Auth, "Claude login") and save: the reload
   applies it to the next session, with no rebuild or restart. The picker offers Default (`~/.claude`, which removes
   the key), each [ccs](https://ccs.kaitran.ca) account that has an instance dir (saved as `~/.ccs/instances/<name>`,

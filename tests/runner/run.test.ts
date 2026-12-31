@@ -132,6 +132,15 @@ describe('runner', () => {
     expect((await readFile(envOut, 'utf8')).split('\n').some((l) => l.startsWith('CLAUDE_CONFIG_DIR='))).toBe(false);
   }, 20_000);
 
+  it('turns the advisor off in every session, on either auth', async () => {
+    for (const auth of ['subscription', 'api_key'] as const) {
+      const dir = await mkdtemp(join(tmpdir(), 'audee-run-'));
+      const envOut = join(dir, 'env');
+      await runAgent({ options: { pathToClaudeCodeExecutable: ENV_DUMP }, prompt: 'x', timeoutMs: 10_000, auth, apiKeyItem: 'audee-anthropic', extraEnv: { FAKE_CLAUDE_ARGV_OUT: join(dir, 'argv'), FAKE_CLAUDE_ENV_OUT: envOut } }).catch(() => undefined);
+      expect((await readFile(envOut, 'utf8')).split('\n'), auth).toContain('CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1');
+    }
+  }, 20_000);
+
   describe('follow-up turn', () => {
     const task = { task_id: 't1', task_type: 'local_workflow', description: 'review' };
     const tasks = (list: unknown[]): unknown => ({ type: 'system', subtype: 'background_tasks_changed', tasks: list });

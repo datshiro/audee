@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const PROFILES = ['review', 'mapping', 'kb_read', 'classifier', 'mcp_read', 'iam_trace'] as const;
 export type ProfileName = (typeof PROFILES)[number];
 
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const; // the Agent SDK's EffortLevel
+
 const DURATION = /^(\d+)(s|m|h)$/;
 const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;
 
@@ -28,6 +30,7 @@ const Capability = z.strictObject({
   profile: z.enum(PROFILES),
   lane: z.string(),
   model: z.string().default('claude-opus-5-5'),
+  effort: z.enum(EFFORTS).optional(), // unset: Claude Code's own choice (its settings, for a profile that loads them)
   budget_usd: z.number().positive().optional(),
   timeout: Duration,
   workdir: z.string().optional(),
