@@ -102,6 +102,8 @@ export const ConfigSchema = z.strictObject({
       onedrive_dir: z.string(),
       chats: z.array(z.string()),
       aliases: z.array(z.string()).default([]),
+      // The owner calls audee by starting a message with this word; '' turns that off.
+      owner_keyword: z.string().regex(/^[\p{L}\p{N}_]*$/u, "must be one word, or '' to turn it off").default('audee'),
       mr_url_pattern: z.string().default('https://gitlab\\.gt\\.vng\\.vn/[^\\s"\'<>]+/-/merge_requests/\\d+'),
       history_size: z.number().int().positive().default(6),
       quiet_after: Duration.prefault('4h'),

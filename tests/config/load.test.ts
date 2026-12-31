@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config/load.js';
+import { replyFirstWords } from '../../src/render/html.js';
 import { testConfig } from '../helpers/test-config.js';
 
 const fixture = (name: string): string => fileURLToPath(new URL(`../fixtures/config/${name}`, import.meta.url));
@@ -32,6 +33,12 @@ describe('config', () => {
   it('TestConfigAllowsSubscriptionForTeammates', () => expect(loadConfig(fixture('teammates-subscription.yaml')).auth.teammates).toBe('subscription'));
   it('TestConfigRejectsMcpOnFixedProfile', () => expect(rejection('mcp-on-fixed.yaml')).toContain('only allowed on profile mcp_read'));
   it('TestConfigRejectsBadRegex', () => expect(rejection('bad-regex.yaml')).toContain('mr_url_pattern'));
+  it('takes one word as the owner keyword, and none that a reply of audee starts with', () => {
+    expect(testConfig().channels.teams.owner_keyword).toBe('audee');
+    expect(testConfig({ teams: { ownerKeyword: '' } }).channels.teams.owner_keyword).toBe('');
+    expect(() => testConfig({ teams: { ownerKeyword: 'hey audee' } })).toThrow('channels.teams.owner_keyword: must be one word');
+    for (const word of [...replyFirstWords, 'Gửi']) expect(() => testConfig({ teams: { ownerKeyword: word } }), word).toThrow('would call audee again');
+  });
   it('TestConfigRejectsEmptyChats', () => expect(rejection('empty-chats.yaml')).toContain('chats'));
   it('TestConfigReportsAllProblems', () => {
     const message = rejection('three-problems.yaml');

@@ -41,6 +41,7 @@ describe('gitlab-mr', () => {
       ['requester unmapped', { ...ok, requesterGitlab: undefined }, 'chưa map tài khoản GitLab của bạn'],
       ['requester is the author', { ...ok, requesterGitlab: 'Author' }, 'bạn là tác giả MR'],
       ['owner is the author', { ...ok, ownerGitlab: 'AUTHOR' }, 'MR của Đạt, cần người khác approve'],
+      ['requester is the owner', { ...ok, requesterGitlab: 'Dat' }, 'Đạt tự nhờ review nên mình không tự approve'],
       ['cannot approve', { ...ok, after: mr({ user_can_approve: false }) }, 'tài khoản Đạt không approve được MR này'],
       ['already approved', { ...ok, after: mr({ user_has_approved: true }) }, 'Đạt đã approve trước đó'],
     ];

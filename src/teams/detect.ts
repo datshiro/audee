@@ -79,7 +79,7 @@ export type ClassifySession = {
   signal: AbortSignal;
 };
 
-export type DetectorConfig = { aliases: string[]; mrUrlPattern: string };
+export type DetectorConfig = { aliases: string[]; mrUrlPattern: string; ownerKeyword: string };
 
 const WORD_EDGE = '[^\\p{L}\\p{N}_]';
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -106,27 +106,39 @@ export function triggersOf(cfg: Config): Trigger[] {
 export class Detector {
   readonly aliases: string[];
   private readonly mrRe: RegExp;
+  private readonly ownerCallRe: RegExp | undefined;
   meId: string;
 
   constructor(cfg: DetectorConfig, meId = '') {
     this.aliases = cfg.aliases;
     this.mrRe = new RegExp(cfg.mrUrlPattern, 'u');
+    // Tags and spaces may come first, but not an @mention: a reply that mentions the owner must not match on their name.
+    if (cfg.ownerKeyword !== '') this.ownerCallRe = new RegExp(`^((?:\\s|&nbsp;|<(?!at\\b)[^>]*>)*)${escapeRegExp(cfg.ownerKeyword)}(?=${WORD_EDGE}|$)[:,]?`, 'iu');
     this.meId = meId;
   }
 
   static fromConfig(cfg: Config, meId = ''): Detector {
-    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern }, meId);
+    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern, ownerKeyword: cfg.channels.teams.owner_keyword }, meId);
   }
 
   mentionsMe(m: ChatMessage): boolean {
     return (m.mentions ?? []).some((x) => x.mentioned?.user?.id === this.meId);
   }
 
+  // The owner's message that starts with the keyword, as a teammate's @mention of the owner: keyword out, mention in.
+  // Any other message gives undefined; audee posts as the owner, so its own replies must never match.
+  ownerCall(m: ChatMessage): ChatMessage | undefined {
+    const content = m.body.content ?? '';
+    if (sender(m)?.id !== this.meId || this.ownerCallRe?.test(content) !== true) return undefined;
+    return { ...m, body: { ...m.body, content: content.replace(this.ownerCallRe, '$1') }, mentions: [...(m.mentions ?? []), { mentioned: { user: { id: this.meId } } }] };
+  }
+
   // detect.go:67-81: the cheap filter that decides whether a message is worth a model call.
   isCandidate(m: ChatMessage, text: string): boolean {
     if (m.messageType !== 'message') return false;
     const s = sender(m);
-    if (s === undefined || s.id === this.meId) return false;
+    if (s === undefined) return false;
+    if (s.id === this.meId) return this.ownerCall(m) !== undefined;
     if (this.mentionsMe(m) || this.mrRe.test(text)) return true;
     const lower = text.toLowerCase();
     return this.aliases.some((a) => a !== '' && lower.includes(a.toLowerCase()));
@@ -166,11 +178,12 @@ export class Detector {
     return out + '\nNEW message:\n' + this.line(msg);
   }
 
-  // detect.go:182-195: speakers are "the user" or a stable pseudonym, so no colleague names reach the model.
+  // detect.go:182-195: speakers are "the user" or a stable pseudonym, so no colleague names reach the model. An owner call
+  // gets a pseudonym too: the classifier looks for requests made to the user, not by the user.
   line(m: ChatMessage): string {
     let who = 'someone';
     const s = sender(m);
-    if (s !== undefined) who = s.id === this.meId ? 'the user' : 'person-' + shortId(s.id);
+    if (s !== undefined) who = s.id === this.meId && !this.mentionsMe(m) ? 'the user' : 'person-' + shortId(s.id);
     let text = plainText(m);
     if (this.mentionsMe(m)) text += ' [this message @mentions the user]';
     return `[${who}] ${text}`;
@@ -213,7 +226,8 @@ export class Detector {
       throw new ClassifyError('decode decision: not a decision object', 'classify returned no decision');
     }
     const urls = Array.isArray(s['mr_urls']) ? s['mr_urls'].filter((x): x is string => typeof x === 'string') : [];
-    return { addressedToMe: s['addressed_to_me'], intent: s['intent'], mrUrls: this.validMRURLs(urls, history, msg), summary: typeof s['summary'] === 'string' ? s['summary'] : '' };
+    // An owner message only gets here through ownerCall, and the keyword addresses audee whatever the model says.
+    return { addressedToMe: s['addressed_to_me'] || sender(msg)?.id === this.meId, intent: s['intent'], mrUrls: this.validMRURLs(urls, history, msg), summary: typeof s['summary'] === 'string' ? s['summary'] : '' };
   }
 }
 

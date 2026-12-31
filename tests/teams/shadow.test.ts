@@ -75,6 +75,20 @@ describe('shadow mode', () => {
     expect(h.snapshot()['raw/broken.json']).toBe('{"version":1,');
   });
 
+  it('sees an owner call as live mode does', async () => {
+    const h = harness();
+    const fromOwner = (id: string, content: string): string => inboxJSON(id, 'owner', content).replace('"meId":"me-id"', '"meId":"owner"');
+    writeFileSync(join(h.raw, '1.json'), fromOwner('1', 'audee kb_query how?'));
+    writeFileSync(join(h.raw, '2.json'), fromOwner('2', 'audee review ' + MR));
+    writeFileSync(join(h.raw, '3.json'), fromOwner('3', 'Dat review ' + MR));
+    await h.source.scan(none, h.handle);
+    expect(h.inputs).toHaveLength(1);
+    const byMsg = Object.fromEntries(h.events().map((e) => [e['msg_id'], e]));
+    expect(byMsg['1']).toMatchObject({ token: true, intent: 'kb_query', principal: 'teams:owner', allowed: true });
+    expect(byMsg['2']).toMatchObject({ intent: 'review_mr', addressed: true, principal: 'teams:owner', allowed: true });
+    expect(byMsg['3']).toBeUndefined();
+  });
+
   it('TestShadowClassifiesUnknownSendersOnOwnerAuth', async () => {
     const h = harness();
     writeFileSync(join(h.raw, '1.json'), inboxJSON('1', 'stranger', 'Dat ơi review ' + MR, true));
