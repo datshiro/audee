@@ -14,7 +14,16 @@ export type RunInput = {
   extraEnv?: Record<string, string>; // tests only
   // Asked once, when a turn ends with no background work left: a returned prompt continues the same session.
   followUp?: (text: string) => string | undefined;
+  stoppedAfterMs?: number; // tests only
+  stalledAfterMs?: number; // tests only
 };
+
+// With followUp, how long the session may send nothing. When the CLI stops background work itself (at its budget cap)
+// it starts no turn and sends no result, so the runner ends that turn. Anything else silent for longer than the
+// 10-minute Bash limit is stuck, and the session is aborted.
+const STOPPED_AFTER_MS = 30_000;
+const STALLED_AFTER_MS = 15 * 60_000;
+const SILENCE_TICK_MS = 500;
 
 export type RunResult = {
   isError: boolean;
@@ -27,6 +36,8 @@ export type RunResult = {
   toolUses: string[];
   // Tools whose call returned an error result, other than the calls already listed in denials. Always set by runAgent.
   toolErrors?: string[];
+  // Background work was stopped before it finished, so the text may rest on partial work. Always set by runAgent.
+  workStopped?: boolean;
   durationMs: number;
 };
 
@@ -131,32 +142,57 @@ export async function runAgent(input: RunInput): Promise<RunResult> {
   const turnInput = input.followUp === undefined ? undefined : turns(input.prompt);
   let background = 0;
   let followedUp = false;
+  let parked = false; // the last turn ended with background work running, and none has started since
+  let workStopped = false;
+  let stalled = false;
+  const endTurn = (last: SDKResultMessage | undefined): void => {
+    const next = followedUp || last?.subtype !== 'success' ? undefined : input.followUp?.(last.result);
+    followedUp ||= next !== undefined;
+    turnInput?.send(next);
+  };
+  const stalledAfterMs = input.stalledAfterMs ?? STALLED_AFTER_MS;
+  let silentMs = 0; // counted in ticks, so the time a laptop sleeps does not count
+  const silence = turnInput === undefined ? undefined : setInterval(() => {
+    silentMs += SILENCE_TICK_MS;
+    if (parked && background === 0) {
+      if (silentMs < (input.stoppedAfterMs ?? STOPPED_AFTER_MS)) return;
+      parked = false;
+      workStopped = true;
+      endTurn(result);
+    } else if (silentMs >= stalledAfterMs) {
+      stalled = true;
+      controller.abort();
+    }
+  }, SILENCE_TICK_MS);
   try {
     const gateway = input.auth === 'api_key' && input.baseUrl !== undefined ? { ANTHROPIC_BASE_URL: input.baseUrl } : {};
     const configDir = input.auth === 'subscription' && input.configDir !== undefined ? { CLAUDE_CONFIG_DIR: input.configDir } : {};
     const env = { ...sessionEnv({ tmpdir: input.tmpdir }), ...gateway, ...configDir, ...(input.extraEnv ?? {}) };
     const executable = input.auth === 'subscription' ? { pathToClaudeCodeExecutable: CLAUDE_COMMAND } : {};
     for await (const message of query({ prompt: turnInput?.messages ?? input.prompt, options: { ...executable, ...options, env, abortController: controller } })) {
+      silentMs = 0;
       collectToolCalls(message, calls);
       if (message.type === 'system' && message.subtype === 'background_tasks_changed') background = message.tasks.filter((t) => t.ambient !== true).length;
+      if (message.type === 'system' && message.subtype === 'init') parked = false;
       if (message.type !== 'result') continue;
       result = message;
-      if (turnInput === undefined || background > 0) continue;
-      const next: string | undefined = followedUp || message.subtype !== 'success' ? undefined : input.followUp?.(message.result);
-      followedUp ||= next !== undefined;
-      turnInput.send(next);
+      parked = background > 0;
+      if (!parked) endTurn(message);
     }
   } catch (e) {
     if (input.signal?.aborted === true) throw new InterruptedError();
     if (timedOut) throw new Error(`timed out after ${input.timeoutMs} ms`);
+    if (stalled) throw new Error(`no progress for ${stalledAfterMs} ms`);
     throw new Error(`session failed: ${redactMcpSecrets(e instanceof Error ? e.message : String(e), options)}`);
   } finally {
     turnInput?.send(undefined);
     clearTimeout(timer);
+    clearInterval(silence);
     input.signal?.removeEventListener('abort', onAbort);
   }
   if (input.signal?.aborted === true) throw new InterruptedError();
   if (timedOut) throw new Error(`timed out after ${input.timeoutMs} ms`);
+  if (stalled) throw new Error(`no progress for ${stalledAfterMs} ms`);
   if (result === undefined) throw new Error('session failed: no result message');
   // A denied call also comes back as an error result; it is counted once, as a denial.
   const deniedIds = new Set(result.permission_denials.map((d) => d.tool_use_id));
@@ -170,6 +206,7 @@ export async function runAgent(input: RunInput): Promise<RunResult> {
     denials: result.permission_denials.map((d) => d.tool_name),
     toolUses: calls.uses,
     toolErrors: calls.errors.filter((e) => !deniedIds.has(e.id)).map((e) => e.name),
+    workStopped,
     durationMs: Date.now() - started,
   };
 }

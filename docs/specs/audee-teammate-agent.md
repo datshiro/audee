@@ -377,6 +377,12 @@ Finishing: the review session's input stays open while background work (the revi
 with no background work left and without the two closing lines, audee sends the same session one follow-up turn
 telling it to finish (review the diff itself if the workflow failed), publish and print the closing lines. Added
 2026-10-23 after apollo-portal MR 514 (about 190 files) ended right after starting the workflow, with nothing posted.
+When the CLI stops background work itself, as it does to a running workflow once `budget_usd` is spent, it starts no turn
+and sends no result. After 30 seconds without a message audee ends that turn itself and sends the same follow-up, which a
+spent budget answers with `Reached maximum budget`, so the review fails with that reason. A review whose background work
+was stopped is never `ready`. A session that sends nothing for 15 minutes (the longest Bash call is 10) is aborted and the
+review fails. Added 2026-12-31 after apollo-portal MR 700 twice lost its workflow about 14 minutes in and then idled until
+the timeout.
 With `review.post_findings: true`, a review whose session never called `comment_mr` or `post_review_findings` (including
 a failed or timed-out session) gets one note from audee itself through glab-mcp `comment_mr`: a fixed Vietnamese line
 with the status reason, dropped if it looks like a secret, never session output or error text. Report-only reviews get
