@@ -29,6 +29,7 @@ const none = new AbortController().signal;
 const inboxJSON = (id: string, from: string, at: Date, content = `hello ${id}`, chatId = CHAT, messageType = 'message', displayName?: string): string =>
   JSON.stringify({ version: 1, chatId, meId: 'me-id', message: { id, messageType, createdDateTime: at.toISOString(), from: { user: { id: from, ...(displayName !== undefined ? { displayName } : {}) } }, body: { contentType: 'text', content } } });
 const ownerJSON = (id: string, content: string, at = new Date()): string => inboxJSON(id, 'owner', at, content).replace('"meId":"me-id"', '"meId":"owner"');
+const mentioningOwner = (json: string): string => json.replace('"body":', '"mentions":[{"mentioned":{"user":{"id":"owner"}}}],"body":');
 const file = (json: string): InboxFile => { const f = parseInboxFile(json); f.name = `${f.message.id}.json`; return f; };
 const msg = (from: string, html: string, id = '1', ...mentioned: string[]): ChatMessage => ({ id, messageType: 'message', createdDateTime: new Date().toISOString(), from: { user: { id: from } }, body: { contentType: 'html', content: html }, mentions: mentioned.map((m) => ({ mentioned: { user: { id: m } } })) });
 const decision = (d: { addressed_to_me: boolean; intent: string; mr_urls?: string[]; summary?: string }): RunResult => ({ isError: false, text: '{}', structured: { mr_urls: [], summary: '', ...d }, denials: [], toolUses: [], durationMs: 1 });
@@ -560,10 +561,26 @@ describe('watcher', () => {
   });
 
   it('gives an owner code mapping only the owner\'s earlier calls', async () => {
-    const { watcher, state } = harness({ result: decision({ addressed_to_me: true, intent: 'code_mapping', summary: 'map' }), teams: { chats: [CHAT], mrUrlPattern: MR_PATTERN, historySize: 6 } });
+    const { watcher, state, inputs } = harness({ result: decision({ addressed_to_me: true, intent: 'code_mapping', summary: 'map' }), teams: { chats: [CHAT], mrUrlPattern: MR_PATTERN, historySize: 6 } });
     const t0 = Date.now() - 60_000;
-    for (const [i, t] of ['audee map login log', queuedReply, 'lunch at 12?', 'audee code mapping a|b'].entries()) await watcher.handle(file(ownerJSON(String(1791513774214 + i), t, new Date(t0 + i * 1000))), none);
+    const texts = ['audee map login log', '<at id="0">Dat</at> ' + mappingQueuedReply, 'lunch at 12?', 'audee code mapping a|b'];
+    for (const [i, t] of texts.entries()) {
+      const json = ownerJSON(String(1791513774214 + i), t, new Date(t0 + i * 1000));
+      await watcher.handle(file(i === 1 ? mentioningOwner(json) : json), none);
+    }
     expect(state.pendingJobs().at(-1)?.input).toBe('Earlier message (line breaks lost):\nmap login log\n\nRequest:\ncode mapping a|b');
+    const earlier = inputs.at(-1)?.prompt.split('\n').filter((l) => l.startsWith('[')) ?? [];
+    expect(earlier.map((l) => /^\[[^\]]*\]/u.exec(l)?.[0])).toEqual(['[person-owner]', '[the user]', '[the user]', '[person-owner]']);
+    expect(earlier.map((l) => l.includes('[this message @mentions the user]'))).toEqual([true, false, false, true]);
+  });
+
+  it('ignores the keyword when the posting account is not the owner entry in people', async () => {
+    const { watcher, state, outbox, inputs } = harness({ result: new Error('must not classify') });
+    for (const [id, account] of [['1', 'colleague'], ['2', 'not-in-people']] as const) {
+      await watcher.handle(file(ownerJSON(id, 'audee review ' + MR).replaceAll('"owner"', `"${account}"`)), none);
+    }
+    expect(state.messages.map((r) => `${r.outcome}/${r.reason}`)).toEqual([`${outcomeSkipped}/not a candidate`, `${outcomeSkipped}/not a candidate`]);
+    expect([inputs.length, state.pendingJobs().length, replies(outbox).length]).toEqual([0, 0, 0]);
   });
 
   it('never answers its own replies to the owner', async () => {
@@ -574,8 +591,7 @@ describe('watcher', () => {
     const before = replies(outbox);
     expect(before).toHaveLength(3);
     for (const [i, r] of before.entries()) {
-      const json = ownerJSON(String(1791513774300 + i), r.html).replace('"body":', '"mentions":[{"mentioned":{"user":{"id":"owner"}}}],"body":');
-      await watcher.handle(file(json), none);
+      await watcher.handle(file(mentioningOwner(ownerJSON(String(1791513774300 + i), r.html))), none);
     }
     expect(replies(outbox)).toHaveLength(3);
     expect([inputs.length, state.pendingJobs().length]).toEqual([2, 1]);

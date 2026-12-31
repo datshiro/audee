@@ -150,7 +150,7 @@ export class Watcher {
       return;
     }
     const candidate = this.detector.isCandidate(msg, plainText(msg));
-    msg = this.detector.ownerCall(msg) ?? msg;
+    msg = this.detector.asRequest(msg);
     const principal = principalOf(msg);
     const person = principal === undefined ? undefined : resolvePerson(this.cfg, principal);
     if (person === undefined) {

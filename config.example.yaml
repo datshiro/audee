@@ -24,7 +24,7 @@ channels:
     onedrive_dir: ~/Library/CloudStorage/OneDrive-VNGCorporation/Ciel
     chats: ["19:<chat-id>@thread.v2"]   # only these chats are handled; every other chat is ignored
     aliases: [Dat, Đạt]
-    owner_keyword: audee        # the owner calls audee by starting a message with this word; "" turns it off
+    owner_keyword: audee        # the owner calls audee by starting a message with this word ("" turns it off); not one audee's replies start with
     mr_url_pattern: 'https://gitlab\.gt\.vng\.vn/[^\s"''<>]+/-/merge_requests/\d+'
     history_size: 6
     quiet_after: 4h

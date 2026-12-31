@@ -442,13 +442,19 @@ Teams chats ──(Power Automate "Ciel Teams Inbox Poller", every minute)──
 
 - A teammate's message is a candidate only if it @mentions the owner, names an alias (`Dat`, `Đạt`) or carries an MR URL.
 - The owner's message is a candidate only if its text starts with `channels.teams.owner_keyword` (default `audee`; `""` turns
-  it off) as a whole word in any case, with an optional `:` or `,` after it: `audee review <MR URL>`, `audee kb_query …`. The
-  keyword is taken out and the message is then handled like a teammate's that @mentions the owner, for every capability,
-  with the same grants, dedupe, cooldown and limits. For code mapping, only the owner's earlier calls are added as context.
-  Owner decision 2026-12-31; until then audee ignored everything the owner sent.
-- Every other message from the owner is ignored. audee posts as the owner, so this is the loop guard: a chat reply opens with
-  an emoji or one of `replyFirstWords` (`src/render/html.ts`), and the config refuses those words as the keyword. The
-  @mention of the requester is not part of the guard: the replies the poller delivered on 2026-12-28 to 31 carried none.
+  it off), in any case, followed by a space, `:`, `,`, a tag or the end of the text: `audee review <MR URL>`,
+  `audee: kb_query …`, but not `audee's …`, `audee-dev …` or `audee.yaml`. The posting account must be the `people` entry with
+  `owner: true`. The keyword is taken out and the message is then handled like a teammate's that @mentions the owner, for
+  every capability, with the same grants, dedupe, cooldown and limits. For code mapping, only the owner's earlier calls are
+  added as context. Owner decision 2026-12-31; until then audee ignored everything the owner sent.
+- Every other message from the owner is ignored, and a mention of the owner in it does not count. audee posts as the owner,
+  so this is the loop guard. The keyword must not be a word audee's replies start with: the config refuses
+  `replyFirstWords` (`src/render/html.ts`, the first word of every reply past its emoji) and the capability names. A keyword
+  after an @mention, an emoji or image tag or a `<blockquote>` does not count either. The @mention of the requester is not
+  part of the guard: the replies the poller delivered on 2026-12-28 to 31 carried none.
+- Known limits of owner calls: one that is not a review, a code mapping or a trigger word gets no chat answer, only a desktop
+  notification; `owner_keyword` has no dashboard field; `tests/teams/reply-loop.test.ts` lists the reply-building functions
+  by hand, so a new one must be added there.
 - Unknown senders are never classified; one that @mentions the owner gets a refusal. People without the grant get
   `deniedText`.
 - After a review, audee itself (not the session) may approve a `ready` MR as the owner when `review.auto_approve` is

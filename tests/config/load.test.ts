@@ -37,7 +37,8 @@ describe('config', () => {
     expect(testConfig().channels.teams.owner_keyword).toBe('audee');
     expect(testConfig({ teams: { ownerKeyword: '' } }).channels.teams.owner_keyword).toBe('');
     expect(() => testConfig({ teams: { ownerKeyword: 'hey audee' } })).toThrow('channels.teams.owner_keyword: must be one word');
-    for (const word of [...replyFirstWords, 'Gửi']) expect(() => testConfig({ teams: { ownerKeyword: word } }), word).toThrow('would call audee again');
+    expect(() => testConfig({ teams: { ownerKeyword: 'Grafana' }, mcpRead: { name: 'grafana', trigger: 'grafana_query', mcp: ['grafana'], tools: ['query_prometheus'] } })).toThrow('would call audee again');
+    for (const word of [...replyFirstWords, 'Gửi', 'review', 'MR', 'Đang', 'trả', 'tra', 'code', 'trace', 'kb_query']) expect(() => testConfig({ teams: { ownerKeyword: word } }), word).toThrow('would call audee again');
   });
   it('TestConfigRejectsEmptyChats', () => expect(rejection('empty-chats.yaml')).toContain('chats'));
   it('TestConfigReportsAllProblems', () => {

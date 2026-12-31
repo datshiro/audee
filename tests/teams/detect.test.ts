@@ -10,7 +10,7 @@ import { testConfig } from '../helpers/test-config.js';
 
 // ciel/ciel_test.go:17-36
 const MR_PATTERN = 'https://gitlab\\.example\\.com/[^\\s"\'<>]+/-/merge_requests/\\d+';
-const testDetector = (ownerKeyword = 'audee'): Detector => new Detector({ aliases: ['Dat', 'anh Đạt'], mrUrlPattern: MR_PATTERN, ownerKeyword }, 'me-id');
+const testDetector = (ownerKeyword = 'audee'): Detector => new Detector({ aliases: ['Dat', 'anh Đạt'], mrUrlPattern: MR_PATTERN, ownerKeyword, ownerIds: ['teams:me-id'] }, 'me-id');
 const msg = (from: string, html: string, ...mentioned: string[]): ChatMessage => ({
   id: '1', messageType: 'message', from: { user: { id: from } }, body: { contentType: 'html', content: html },
   mentions: mentioned.map((id) => ({ mentioned: { user: { id } } })),
@@ -78,7 +78,8 @@ describe('detector', () => {
       expect(plainText(call), html).toBe(want);
       expect(d.mentionsMe(call), html).toBe(true);
     }
-    const ignored = [mr, 'anh Dat review ' + mr, 'nhờ audee review ' + mr, `${mr} audee`, 'audeex review ' + mr, 'audee_x review ' + mr, '<at id="0">audee</at> review ' + mr];
+    const ignored = [mr, 'anh Dat review ' + mr, 'nhờ audee review ' + mr, `${mr} audee`, 'audeex review ' + mr, 'audee_x review ' + mr, '<at id="0">audee</at> review ' + mr,
+      "audee's review " + mr, 'audee-dev is down ' + mr, 'audee.yaml ' + mr, `<blockquote><p>audee review ${mr}</p></blockquote><p>ok</p>`, `<emoji alt="👀"></emoji> audee review ${mr}`, `<p><img alt="👀"> audee review ${mr}</p>`];
     for (const html of ignored) {
       const m = msg('me-id', html, 'me-id');
       expect(d.isCandidate(m, plainText(m)), html).toBe(false);
@@ -86,6 +87,12 @@ describe('detector', () => {
     }
     const off = msg('me-id', 'audee review ' + mr);
     expect(testDetector('').isCandidate(off, plainText(off))).toBe(false);
+  });
+
+  it('takes the keyword only from the owner entry in people', () => {
+    const d = new Detector({ aliases: [], mrUrlPattern: MR_PATTERN, ownerKeyword: 'audee', ownerIds: ['teams:someone-else'] }, 'me-id');
+    const m = msg('me-id', 'audee review https://gitlab.example.com/g/p/-/merge_requests/12');
+    expect(d.isCandidate(m, plainText(m))).toBe(false);
   });
 
   it('treats the keyword from a teammate as any other word', () => {

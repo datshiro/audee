@@ -3,7 +3,7 @@ import type { Config } from '../config/schema.js';
 import { buildOptions } from '../fence/profiles.js';
 import { firstLine } from '../render/html.js';
 import type { RunInput, runAgent } from '../runner/run.js';
-import { type ChatMessage, sender } from './message.js';
+import { type ChatMessage, principalOf, sender } from './message.js';
 
 const TAG_RE = /<[^>]*>/gu;
 const SPACE_RE = /[\s\p{Zs}]+/gu;
@@ -79,7 +79,7 @@ export type ClassifySession = {
   signal: AbortSignal;
 };
 
-export type DetectorConfig = { aliases: string[]; mrUrlPattern: string; ownerKeyword: string };
+export type DetectorConfig = { aliases: string[]; mrUrlPattern: string; ownerKeyword: string; ownerIds: string[] };
 
 const WORD_EDGE = '[^\\p{L}\\p{N}_]';
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -107,18 +107,21 @@ export class Detector {
   readonly aliases: string[];
   private readonly mrRe: RegExp;
   private readonly ownerCallRe: RegExp | undefined;
+  private readonly ownerIds: string[];
   meId: string;
 
   constructor(cfg: DetectorConfig, meId = '') {
     this.aliases = cfg.aliases;
     this.mrRe = new RegExp(cfg.mrUrlPattern, 'u');
-    // Tags and spaces may come first, but not an @mention: a reply that mentions the owner must not match on their name.
-    if (cfg.ownerKeyword !== '') this.ownerCallRe = new RegExp(`^((?:\\s|&nbsp;|<(?!at\\b)[^>]*>)*)${escapeRegExp(cfg.ownerKeyword)}(?=${WORD_EDGE}|$)[:,]?`, 'iu');
+    this.ownerIds = cfg.ownerIds;
+    // Spaces and tags may come first, but not a tag that shows something: an @mention or emoji opens audee's own replies,
+    // and a quote holds someone else's words.
+    if (cfg.ownerKeyword !== '') this.ownerCallRe = new RegExp(`^((?:\\s|&nbsp;|<(?!(?:at|emoji|customemoji|img|blockquote)\\b)[^>]*>)*)${escapeRegExp(cfg.ownerKeyword)}(?=[\\s:,<]|&nbsp;|$)[:,]?`, 'iu');
     this.meId = meId;
   }
 
   static fromConfig(cfg: Config, meId = ''): Detector {
-    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern, ownerKeyword: cfg.channels.teams.owner_keyword }, meId);
+    return new Detector({ aliases: cfg.channels.teams.aliases, mrUrlPattern: cfg.channels.teams.mr_url_pattern, ownerKeyword: cfg.channels.teams.owner_keyword, ownerIds: cfg.people.find((p) => p.owner)?.ids ?? [] }, meId);
   }
 
   mentionsMe(m: ChatMessage): boolean {
@@ -129,8 +132,14 @@ export class Detector {
   // Any other message gives undefined; audee posts as the owner, so its own replies must never match.
   ownerCall(m: ChatMessage): ChatMessage | undefined {
     const content = m.body.content ?? '';
-    if (sender(m)?.id !== this.meId || this.ownerCallRe?.test(content) !== true) return undefined;
+    if (sender(m)?.id !== this.meId || !this.ownerIds.includes(principalOf(m) ?? '') || this.ownerCallRe?.test(content) !== true) return undefined;
     return { ...m, body: { ...m.body, content: content.replace(this.ownerCallRe, '$1') }, mentions: [...(m.mentions ?? []), { mentioned: { user: { id: this.meId } } }] };
+  }
+
+  // The message as the rest of audee reads it. From the owner's account only a call keeps a mention of the owner: a reply
+  // of audee to the owner mentions them too, and must not pass for an earlier call.
+  asRequest(m: ChatMessage): ChatMessage {
+    return this.ownerCall(m) ?? (sender(m)?.id === this.meId ? { ...m, mentions: [] } : m);
   }
 
   // detect.go:67-81: the cheap filter that decides whether a message is worth a model call.

@@ -68,7 +68,8 @@ const RULES: Rule[] = [
   },
   function ownerKeyword(cfg, problems) {
     const keyword = cfg.channels.teams.owner_keyword;
-    if (replyFirstWords.includes(keyword.toLowerCase())) problems.push(`channels.teams.owner_keyword: audee's own replies can start with "${keyword}", so a reply would call audee again`);
+    const refused = [...replyFirstWords, ...Object.keys(cfg.capabilities).map((name) => name.toLowerCase())]; // unavailableText names the capability first
+    if (refused.includes(keyword.toLowerCase())) problems.push(`channels.teams.owner_keyword: audee's own replies can start with "${keyword}", so a reply would call audee again`);
   },
   function regexes(cfg, problems) {
     compiles(cfg.channels.teams.mr_url_pattern, 'channels.teams.mr_url_pattern', problems);

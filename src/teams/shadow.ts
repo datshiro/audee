@@ -63,7 +63,7 @@ export function shadowHandler(deps: ShadowDeps): (f: InboxFile, signal: AbortSig
     if (!cfg.channels.teams.chats.includes(f.chatId) || msg.messageType !== 'message') return;
     detector.meId = f.meId;
     const candidate = detector.isCandidate(msg, plainText(msg));
-    msg = detector.ownerCall(msg) ?? msg;
+    msg = detector.asRequest(msg);
     const principal = principalOf(msg) ?? '';
     const person = principal === '' ? undefined : resolvePerson(cfg, principal);
     const history = historyOf(state, cfg, detector, f.chatId, msg);
